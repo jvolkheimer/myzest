@@ -77,11 +77,11 @@ def _validate_url_ssrf(url: str) -> Optional[str]:
     hostname = parsed.hostname
 
     if not hostname:
-        return "URL inválida: falta el dominio"
+        return "Invalid URL: the domain is missing"
 
     # Bloquear variantes obvias de localhost por nombre (antes del DNS lookup)
     if hostname in ('localhost', '0.0.0.0', '[::]'):
-        return "URL bloqueada: no se permiten direcciones internas"
+        return "Blocked URL: internal addresses are not allowed"
 
     # Resolver hostname a IP(s) y verificar cada una.
     # Esto cubre el caso de hostnames que parecen externos pero resuelven a IP interna
@@ -89,7 +89,7 @@ def _validate_url_ssrf(url: str) -> Optional[str]:
     try:
         addr_infos = socket.getaddrinfo(hostname, parsed.port or 443, proto=socket.IPPROTO_TCP)
     except socket.gaierror:
-        return "No se pudo resolver el dominio"
+        return "Could not resolve the domain"
 
     for family, _, _, _, sockaddr in addr_infos:
         ip_str = sockaddr[0]
@@ -100,7 +100,7 @@ def _validate_url_ssrf(url: str) -> Optional[str]:
         for network in _BLOCKED_NETWORKS:
             if ip in network:
                 logger.warning(f"SSRF blocked: {url} resolved to {ip_str} (in {network})")
-                return "URL bloqueada: no se permiten direcciones internas"
+                return "Blocked URL: internal addresses are not allowed"
 
     return None  # Seguro
 
@@ -584,10 +584,10 @@ def scrape_recipe(url: str, timeout: int = 15) -> ScrapeResult:
         parsed = urlparse(url)
 
     if parsed.scheme not in ('http', 'https'):
-        return ScrapeResult(False, error="URL inválida: solo se soporta HTTP/HTTPS")
+        return ScrapeResult(False, error="Invalid URL: only HTTP/HTTPS is supported")
 
     if not parsed.netloc:
-        return ScrapeResult(False, error="URL inválida: falta el dominio")
+        return ScrapeResult(False, error="Invalid URL: the domain is missing")
 
     # SSRF check — bloquear URLs que resuelvan a IPs internas
     ssrf_error = _validate_url_ssrf(url)
@@ -600,13 +600,13 @@ def scrape_recipe(url: str, timeout: int = 15) -> ScrapeResult:
         response.raise_for_status()
         html = response.text
     except requests.exceptions.Timeout:
-        return ScrapeResult(False, error="Timeout: la página tardó demasiado en responder")
+        return ScrapeResult(False, error="Timeout: the page took too long to respond")
     except requests.exceptions.ConnectionError:
-        return ScrapeResult(False, error="No se pudo conectar a la página")
+        return ScrapeResult(False, error="Could not connect to the page")
     except requests.exceptions.HTTPError as e:
         return ScrapeResult(False, error=f"Error HTTP: {e.response.status_code}")
     except Exception as e:
-        return ScrapeResult(False, error=f"Error al descargar la página: {str(e)}")
+        return ScrapeResult(False, error=f"Error downloading the page: {str(e)}")
 
     soup = BeautifulSoup(html, 'html.parser')
 
@@ -632,7 +632,7 @@ def scrape_recipe(url: str, timeout: int = 15) -> ScrapeResult:
 
     return ScrapeResult(
         False,
-        error="No se pudo extraer la receta. Es posible que la página no contenga una receta reconocible o que use un formato no compatible."
+        error="Could not extract the recipe. The page may not contain a recognizable recipe, or it may use an unsupported format."
     )
 
 
