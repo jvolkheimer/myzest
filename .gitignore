@@ -56,3 +56,4 @@ STRUCTURE.md
 
 # [volk] Locally downloaded wheels for Dockerfile.volk (see its comments)
 vendor/wheels/*.whl
+!tests/fixtures/**/*.txt
