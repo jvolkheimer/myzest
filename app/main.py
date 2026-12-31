@@ -1132,14 +1132,16 @@ class ScrapeRequest(PydanticBaseModel):
 
 @app.post("/recipes/scrape")
 @limiter.limit("10/minute")
-def scrape_recipe_endpoint(request: Request, req: ScrapeRequest, current_user: models.User = Depends(get_current_user)):
+def scrape_recipe_endpoint(request: Request, req: ScrapeRequest, db: Session = Depends(get_db),
+                           current_user: models.User = Depends(get_current_user)):
     """
     Scrape a recipe from a URL. Returns pre-filled recipe data for review.
     Does NOT save the recipe — the user reviews and then POSTs to /recipes/.
     """
     from .scrapers import scrape_recipe, download_recipe_image
+    from .ai import load_settings
 
-    result = scrape_recipe(req.url)
+    result = scrape_recipe(req.url, ai_settings=load_settings(db))  # [volk] AI used only if enabled
 
     if not result.success:
         raise HTTPException(422, result.error)
@@ -1153,6 +1155,8 @@ def scrape_recipe_endpoint(request: Request, req: ScrapeRequest, current_user: m
     response = {
         "success": True,
         "method": result.method,
+        "warnings": result.warnings,          # [volk]
+        "ai_assisted": result.ai_assisted,    # [volk]
         "recipe": {
             "title": recipe_data.get('title', ''),
             "description": recipe_data.get('description', ''),
@@ -2758,6 +2762,66 @@ def delete_all_examples(db: Session = Depends(get_db), current_user: models.User
 
 
 # --- Backup endpoints ---
+
+# --- [volk] AI ASSISTANT (Ollama) SETTINGS — admin only ---
+
+class AIConfigUpdate(PydanticBaseModel):
+    enabled: bool
+    base_url: str = ""
+    model: str = ""
+    timeout_seconds: int = 240
+
+
+class AITestRequest(PydanticBaseModel):
+    base_url: str
+
+
+def _check_ai_url(url: str) -> str:
+    url = (url or "").strip().rstrip("/")
+    if url and not re.match(r"^https?://[^\s/]+", url):
+        raise HTTPException(400, "The AI server URL must start with http:// or https://")
+    return url
+
+
+@app.get("/ai/config")
+def get_ai_config(db: Session = Depends(get_db), current_user: models.User = Depends(require_admin)):
+    from .ai import load_settings
+    cfg = load_settings(db)
+    saved = db.query(models.AIConfig).first() is not None
+    return {"enabled": cfg.enabled, "base_url": cfg.base_url, "model": cfg.model,
+            "timeout_seconds": cfg.timeout_seconds, "saved": saved}
+
+
+@app.put("/ai/config")
+def update_ai_config(body: AIConfigUpdate, db: Session = Depends(get_db),
+                     current_user: models.User = Depends(require_admin)):
+    url = _check_ai_url(body.base_url)
+    if body.enabled and (not url or not body.model.strip()):
+        raise HTTPException(400, "To turn the AI assistant on, set both the server URL and the model")
+    if not 10 <= body.timeout_seconds <= 900:
+        raise HTTPException(400, "Timeout must be between 10 and 900 seconds")
+    row = db.query(models.AIConfig).first()
+    if not row:
+        row = models.AIConfig()
+        db.add(row)
+    row.enabled, row.base_url, row.model = body.enabled, url, body.model.strip()
+    row.timeout_seconds = body.timeout_seconds
+    db.commit()
+    return {"message": "AI settings saved", "enabled": row.enabled}
+
+
+@app.post("/ai/test")
+def test_ai_connection(body: AITestRequest, current_user: models.User = Depends(require_admin)):
+    from .ai import list_models
+    url = _check_ai_url(body.base_url)
+    if not url:
+        raise HTTPException(400, "Enter the AI server URL first")
+    try:
+        models_found = list_models(url)
+    except Exception as e:
+        return {"ok": False, "error": f"Couldn't reach an Ollama server at {url} ({e.__class__.__name__})", "models": []}
+    return {"ok": True, "models": models_found}
+
 
 @app.get("/backup/config")
 def get_backup_config(db: Session = Depends(get_db), current_user: models.User = Depends(require_admin)):

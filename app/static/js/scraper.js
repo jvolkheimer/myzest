@@ -31,6 +31,9 @@ export async function scrapeFromUrl() {
     // Reset states
     hideAllScraperStates();
     document.getElementById('scraperLoading').classList.remove('hidden');
+    // [volk] YouTube imports may call the AI assistant, which takes a while.
+    const ytHint = document.getElementById('scraperYouTubeHint');
+    if (ytHint) ytHint.classList.toggle('hidden', !/(^|\.)(youtube\.com|youtu\.be)\//i.test(url.replace(/^https?:\/\//i, '')));
     document.getElementById('scraperBtn').disabled = true;
     document.getElementById('scraperBtn').innerHTML = `<i class="ph-bold ph-spinner animate-spin"></i> ${T('scraper.searching')}`;
 
@@ -92,6 +95,16 @@ function showScraperPreview(data) {
 
     // Scraping method badge
     document.getElementById('scraperMethod').textContent = data.method || '';
+
+    // [volk] Warnings and the AI notice
+    const notices = document.getElementById('scraperNotices');
+    if (notices) {
+        const items = [];
+        if (data.ai_assisted) items.push(`<div class="flex items-start gap-2 text-sm rounded-xl px-3 py-2 bg-purple-50 dark:bg-purple-900/20 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/40"><i class="ph-bold ph-sparkle mt-0.5"></i><span>${escapeHtml(T('scraper.aiAssisted'))}</span></div>`);
+        for (const w of (data.warnings || [])) items.push(`<div class="flex items-start gap-2 text-sm rounded-xl px-3 py-2 bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/40"><i class="ph-bold ph-info mt-0.5"></i><span>${escapeHtml(w)}</span></div>`);
+        notices.innerHTML = items.join('');
+        notices.classList.toggle('hidden', items.length === 0);
+    }
 
     // Ingredients
     const ingList = document.getElementById('scraperIngredientsList');

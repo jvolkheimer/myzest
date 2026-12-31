@@ -4,5 +4,12 @@
 # Bump the base tag when merging a new upstream release (check requirements.txt
 # for dependency changes first; if they changed, use the upstream Dockerfile).
 FROM mast1974/zest:2.2.2
+# yt-dlp reads YouTube captions for recipe import (app/youtube.py). Installed
+# from vendor/wheels/ when a wheel is there (kissing-pc: pip can't reach PyPI
+# from containers; refresh with `pip download yt-dlp --no-deps --only-binary=:all:
+# -d vendor/wheels`, delete the old wheel, rebuild); otherwise from PyPI.
+COPY vendor/wheels/ /tmp/wheels/
+RUN (pip install --no-cache-dir --no-index --find-links /tmp/wheels yt-dlp \
+     || pip install --no-cache-dir yt-dlp) && rm -rf /tmp/wheels
 COPY app/ /app/app/
 COPY scripts/ /app/scripts/

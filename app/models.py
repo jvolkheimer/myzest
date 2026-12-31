@@ -229,3 +229,15 @@ class BackupConfig(Base):
     last_backup_status = Column(String, default="")      # "success" o "error: mensaje"
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, onupdate=datetime.utcnow)
+
+
+# [volk] Optional AI assistant (Ollama) used by recipe import. One row; see app/ai.py.
+class AIConfig(Base):
+    __tablename__ = "ai_config"
+
+    id = Column(Integer, primary_key=True, index=True)
+    enabled = Column(Boolean, default=False)
+    base_url = Column(String, default="")          # e.g. http://192.168.4.77:11434
+    model = Column(String, default="")             # e.g. qwen3.8:27b-64k
+    timeout_seconds = Column(Integer, default=240)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

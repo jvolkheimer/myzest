@@ -23,6 +23,7 @@ export function openSettingsModal() {
     document.querySelectorAll('#settingsModal [data-admin-only]').forEach(el => el.classList.toggle('hidden', !isAdmin));
     // Load backup config when opening
     if (isAdmin && window.loadBackupConfig) window.loadBackupConfig();
+    if (isAdmin && window.loadAIConfig) window.loadAIConfig();   // [volk]
 }
 
 export function closeSettingsModal() {

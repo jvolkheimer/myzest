@@ -556,11 +556,14 @@ _HEADERS = {
 class ScrapeResult:
     """Result of a recipe scrape attempt."""
 
-    def __init__(self, success: bool, data: Optional[Dict] = None, error: str = "", method: str = ""):
+    def __init__(self, success: bool, data: Optional[Dict] = None, error: str = "", method: str = "",
+                 warnings: Optional[List[str]] = None, ai_assisted: bool = False):
         self.success = success
         self.data = data or {}
         self.error = error
         self.method = method
+        self.warnings = warnings or []      # [volk] shown on the import preview
+        self.ai_assisted = ai_assisted      # [volk] parts written by the AI assistant
 
     def to_dict(self) -> Dict[str, Any]:
         if not self.success:
@@ -572,7 +575,21 @@ class ScrapeResult:
         }
 
 
-def scrape_recipe(url: str, timeout: int = 15) -> ScrapeResult:
+def blocked_reason(response) -> str:
+    """[volk] Why a site refused us, in words, or '' if it didn't."""
+    server = response.headers.get("server", "").lower()
+    head = response.text[:5000] if response.text else ""
+    if response.headers.get("cf-mitigated") or ("cloudflare" in server and response.status_code in (403, 429, 503)) \
+            or re.search(r"<title>\s*Just a moment", head, re.I):
+        return "is protected by a Cloudflare browser check"
+    if response.status_code in (401, 403):
+        return f"blocked automated access (HTTP {response.status_code})"
+    if response.status_code == 429:
+        return "is rate-limiting requests (HTTP 429)"
+    return ""
+
+
+def scrape_recipe(url: str, timeout: int = 15, ai_settings=None) -> ScrapeResult:
     """
     Scrape a recipe from a URL using 4-tier fallback.
     Returns ScrapeResult with normalized recipe data.
@@ -594,9 +611,22 @@ def scrape_recipe(url: str, timeout: int = 15) -> ScrapeResult:
     if ssrf_error:
         return ScrapeResult(False, error=ssrf_error)
 
+    # [volk] YouTube pages have no recipe markup: use the description / linked
+    # recipe / captions tier instead of the generic ones.
+    from .youtube import is_youtube_url, scrape_youtube
+    if is_youtube_url(url):
+        r = scrape_youtube(url, ai_settings)
+        if not r["success"]:
+            return ScrapeResult(False, error=r["error"])
+        return ScrapeResult(True, data=r["data"], method=r["method"], warnings=r.get("warnings"),
+                            ai_assisted=r.get("ai_assisted", False))
+
     # Fetch the page
     try:
         response = requests.get(url, headers=_HEADERS, timeout=timeout, allow_redirects=True)
+        why = blocked_reason(response)
+        if why:
+            return ScrapeResult(False, error=f"The site {why}, so the recipe can't be imported automatically.")
         response.raise_for_status()
         html = response.text
     except requests.exceptions.Timeout:

@@ -142,6 +142,56 @@
                     </div>
                 </div>
 
+                <!-- ═══ [volk] AI ASSISTANT (collapsible) — admin only ═══ -->
+                <div data-admin-only class="bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl overflow-hidden">
+                    <button onclick="toggleSettingsSection('ai')" class="w-full p-4 flex items-center justify-between hover:bg-gray-50 dark:hover:bg-gray-600/50 transition-colors">
+                        <div class="flex items-center gap-3">
+                            <div class="p-2 bg-gray-100 dark:bg-gray-600 rounded-lg">
+                                <i class="ph-bold ph-sparkle text-xl text-orange-500"></i>
+                            </div>
+                            <div class="text-left">
+                                <h4 class="font-bold text-gray-800 dark:text-white text-sm" data-i18n="ai.title">AI assistant</h4>
+                                <p class="text-xs text-gray-500 dark:text-gray-400" data-i18n="ai.desc">Write steps from video captions when importing recipes</p>
+                            </div>
+                        </div>
+                        <i id="settingsChevronAi" class="ph-bold ph-caret-down text-gray-400 transition-transform duration-200"></i>
+                    </button>
+                    <div id="settingsPanelAi" class="hidden border-t border-gray-200 dark:border-gray-600 p-4 space-y-3">
+                        <div class="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-xl">
+                            <div>
+                                <h4 class="font-bold text-gray-800 dark:text-white text-sm" data-i18n="ai.enabled">Use the AI assistant</h4>
+                                <p class="text-xs text-gray-500 dark:text-gray-400" data-i18n="ai.enabledHint">Needs an Ollama server. Nothing is sent anywhere while this is off.</p>
+                            </div>
+                            <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                                <input type="checkbox" id="aiEnabled" class="sr-only peer" onchange="syncAIEnabledUi()">
+                                <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-orange-500"></div>
+                            </label>
+                        </div>
+                        <div id="aiOptions" class="space-y-3">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1" for="aiBaseUrl" data-i18n="ai.url">Ollama server URL</label>
+                                <input type="url" id="aiBaseUrl" placeholder="http://192.168.1.10:11434" class="w-full text-sm bg-white dark:bg-gray-600 border border-gray-300 dark:border-gray-500 rounded-lg px-3 py-2 text-gray-700 dark:text-gray-200">
+                            </div>
+                            <div class="grid grid-cols-3 gap-3">
+                                <div class="col-span-2">
+                                    <label class="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1" for="aiModel" data-i18n="ai.model">Model</label>
+                                    <input type="text" id="aiModel" list="aiModelList" placeholder="qwen3:8b" class="w-full text-sm bg-white dark:bg-gray-600 border border-gray-300 dark:border-gray-500 rounded-lg px-3 py-2 text-gray-700 dark:text-gray-200">
+                                    <datalist id="aiModelList"></datalist>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1" for="aiTimeout" data-i18n="ai.timeout">Timeout (s)</label>
+                                    <input type="number" id="aiTimeout" min="10" max="900" value="240" class="w-full text-sm bg-white dark:bg-gray-600 border border-gray-300 dark:border-gray-500 rounded-lg px-3 py-2 text-gray-700 dark:text-gray-200">
+                                </div>
+                            </div>
+                        </div>
+                        <p id="aiStatus" class="text-xs mt-1 text-gray-500 dark:text-gray-400"></p>
+                        <div class="flex gap-2">
+                            <button onclick="saveAIConfig()" class="flex-1 bg-orange-500 hover:bg-orange-600 text-white font-bold py-2.5 px-4 rounded-lg transition-colors text-sm" data-i18n="ai.save">Save</button>
+                            <button onclick="testAIConnection()" class="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-bold py-2.5 px-4 rounded-lg transition-colors text-sm" data-i18n="ai.test">Test connection</button>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- ═══ 4. EXPORT (collapsible) ═══ -->
                 <div class="bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl overflow-hidden">
                     <button onclick="toggleSettingsSection('export')" class="w-full p-4 flex items-center justify-between hover:bg-gray-50 dark:hover:bg-gray-600/50 transition-colors">
@@ -867,7 +917,7 @@
                                 Find Recipe
                             </button>
                         </div>
-                        <p class="text-xs text-gray-400 mt-2" data-i18n="scraper.worksWith">Works with AllRecipes, Free Recipes, BBC Good Food, Cookpad, blogs and more</p>
+                        <p class="text-xs text-gray-400 mt-2" data-i18n="scraper.worksWith">Works with AllRecipes, Free Recipes, BBC Good Food, Cookpad, blogs, YouTube and more</p>
                     </div>
 
                     <!-- Loading state -->
@@ -878,6 +928,7 @@
                             </div>
                             <p class="text-gray-600 dark:text-gray-400 font-medium" data-i18n="scraper.analyzing">Analyzing the page...</p>
                             <p class="text-xs text-gray-400 mt-1" data-i18n="scraper.mayTakeSeconds">This may take a few seconds</p>
+                            <p id="scraperYouTubeHint" class="hidden text-xs text-gray-400 mt-1" data-i18n="scraper.youtubeHint">YouTube videos can take a minute or two when the AI assistant writes the steps</p>
                         </div>
                     </div>
 
@@ -906,6 +957,9 @@
                                 </div>
                                 <span id="scraperMethod" class="text-xs bg-white bg-opacity-20 text-white px-2 py-1 rounded-lg"></span>
                             </div>
+
+                            <!-- [volk] Warnings / AI notice from the import -->
+                            <div id="scraperNotices" class="hidden px-6 pt-4 space-y-2"></div>
 
                             <!-- Image preview -->
                             <div id="scraperImageContainer" class="hidden relative">

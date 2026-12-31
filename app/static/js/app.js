@@ -40,6 +40,7 @@ import './views.js';
 import './profile.js';
 import './exportImport.js';
 import './backup.js';
+import './ai.js';             // [volk] AI assistant settings
 
 // --- Cookbooks & Sharing ---
 import './cookbooks.js';

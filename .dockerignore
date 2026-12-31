@@ -77,3 +77,6 @@ requirements-dev.txt
 .editorconfig
 .prettierrc
 .eslintrc*
+
+# [volk] ...except the locally downloaded wheels Dockerfile.volk installs
+!vendor/wheels/*.whl
