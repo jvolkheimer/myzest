@@ -451,30 +451,82 @@ def generate_unique_slug(db: Session, title: str):
 
 
 # --- INGREDIENT PARSER ---
-UNIT_MAP = {
-    r'tazas?': 'taza', r'cucharadas?\s*soperas?': 'cucharada',
-    r'cucharadas?': 'cucharada', r'cucharaditas?': 'cucharadita',
-    r'cdas?\.?': 'cucharada', r'cdtas?\.?': 'cucharadita',
-    r'cuchara\s+sopera': 'cucharada',
-    r'vasos?': 'vaso', r'vasitos?': 'vasito',
-    r'litros?': 'litro', r'ml\.?': 'ml', r'cl\.?': 'cl', r'cc\.?': 'cc',
-    r'copas?': 'copa',
-    r'grs?\.?': 'g', r'gms?\.?': 'g', r'gramos?': 'g', r'gr\.?': 'g',
-    r'kgs?\.?': 'kg', r'kilos?': 'kg',
-    r'libras?': 'libra', r'lbs?\.?': 'libra',
-    r'onzas?': 'onza', r'oz\.?': 'onza',
-    r'latas?': 'lata', r'potes?': 'pote', r'sobres?': 'sobre',
-    r'sobresitos?': 'sobre', r'bolsas?': 'bolsa', r'paquetes?': 'paquete',
-    r'botes?': 'bote', r'tarros?': 'tarro',
-    r'ud\.?': 'unidad', r'uds\.?': 'unidad', r'unidades?': 'unidad',
-    r'piezas?': 'pieza',
-    r'dientes?': 'diente', r'hojas?': 'hoja', r'ramas?': 'rama',
-    r'ramitas?': 'ramita', r'rodajas?': 'rodaja', r'rebanadas?': 'rebanada',
-    r'lonjas?': 'lonja', r'lonchas?': 'loncha',
-    r'manojos?': 'manojo', r'manos?': 'mano',
-    r'pellizcos?': 'pellizco', r'pizcas?': 'pizca',
-    r'chorritos?': 'chorrito', r'chorros?': 'chorro', r'puñados?': 'puñado',
-}
+# [volk] English units added, ordered longest/most specific first. "oz"/"lb" now
+# normalize to English abbreviations (upstream mapped them to onza/libra).
+UNIT_LIST = [
+    # English: volume
+    (r'fl\.?\s*oz|fluid\s+ounces?', 'fl oz'),
+    (r'cups?|c\.', 'cup'),
+    (r'tablespoons?|tbsps?|tbls?|tbs', 'tbsp'),
+    (r'teaspoons?|tsps?', 'tsp'),
+    (r'quarts?|qts?', 'qt'), (r'pints?|pts?', 'pt'), (r'gallons?|gal', 'gal'),
+    (r'milliliters?|millilitres?|mls?', 'ml'), (r'liters?|litres?|l', 'l'),
+    # English: weight
+    (r'ounces?|oz', 'oz'), (r'pounds?|lbs?', 'lb'),
+    (r'kilograms?|kgs?', 'kg'), (r'grams?|g', 'g'),
+    # English: containers / counts
+    (r'cans?|tins?', 'can'), (r'jars?', 'jar'), (r'bottles?', 'bottle'),
+    (r'packages?|pkgs?|packets?|envelopes?', 'package'), (r'boxe?s?', 'box'), (r'bags?', 'bag'),
+    (r'sticks?', 'stick'), (r'cloves?', 'clove'), (r'sprigs?', 'sprig'),
+    (r'stalks?|ribs?(?=\s+(?:of\s+)?celery)', 'stalk'),
+    (r'bunch(?:es)?', 'bunch'), (r'heads?', 'head'), (r'slices?', 'slice'),
+    (r'pinch(?:es)?', 'pinch'), (r'dash(?:es)?', 'dash'), (r'handfuls?', 'handful'),
+    (r'racks?', 'rack'),
+    # Spanish (upstream)
+    (r'tazas?', 'taza'), (r'cucharadas?\s*soperas?', 'cucharada'),
+    (r'cucharadas?', 'cucharada'), (r'cucharaditas?', 'cucharadita'),
+    (r'cdas?\.?', 'cucharada'), (r'cdtas?\.?', 'cucharadita'),
+    (r'cuchara\s+sopera', 'cucharada'),
+    (r'vasos?', 'vaso'), (r'vasitos?', 'vasito'),
+    (r'litros?', 'litro'), (r'cl\.?', 'cl'), (r'cc\.?', 'cc'),
+    (r'copas?', 'copa'),
+    (r'grs?\.?', 'g'), (r'gms?\.?', 'g'), (r'gramos?', 'g'), (r'gr\.?', 'g'),
+    (r'kilos?', 'kg'),
+    (r'libras?', 'libra'), (r'onzas?', 'onza'),
+    (r'latas?', 'lata'), (r'potes?', 'pote'), (r'sobres?', 'sobre'),
+    (r'sobresitos?', 'sobre'), (r'bolsas?', 'bolsa'), (r'paquetes?', 'paquete'),
+    (r'botes?', 'bote'), (r'tarros?', 'tarro'),
+    (r'ud\.?', 'unidad'), (r'uds\.?', 'unidad'), (r'unidades?', 'unidad'),
+    (r'piezas?', 'pieza'),
+    (r'dientes?', 'diente'), (r'hojas?', 'hoja'), (r'ramas?', 'rama'),
+    (r'ramitas?', 'ramita'), (r'rodajas?', 'rodaja'), (r'rebanadas?', 'rebanada'),
+    (r'lonjas?', 'lonja'), (r'lonchas?', 'loncha'),
+    (r'manojos?', 'manojo'), (r'manos?', 'mano'),
+    (r'pellizcos?', 'pellizco'), (r'pizcas?', 'pizca'),
+    (r'chorritos?', 'chorrito'), (r'chorros?', 'chorro'), (r'puñados?', 'puñado'),
+]
+UNIT_MAP = dict(UNIT_LIST)  # kept for backwards compatibility
+
+_FRACS = {'½': '1/2', '¼': '1/4', '¾': '3/4', '⅓': '1/3', '⅔': '2/3', '⅛': '1/8',
+          '⅜': '3/8', '⅝': '5/8', '⅞': '7/8', '⅕': '1/5', '⅙': '1/6'}
+_QTY = r'(?:\d+\s+(?:and\s+)?\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?)'
+_CONTAINERS = r'(cans?|tins?|jars?|packages?|pkgs?|bags?|boxe?s?|bottles?|cartons?)'
+_PREP_WORDS = (r'(?:finely|coarsely|roughly|thinly|freshly|very|lightly|well|cut|chopped|diced|minced|sliced|'
+               r'divided|softened|melted|drained|rinsed|peeled|grated|shredded|toasted|cubed|halved|'
+               r'quartered|seeded|trimmed|removed|juiced|zested|crushed|beaten|packed|torn|stems?|'
+               r'plus|optional|to taste|at room|room temperature|for |or |cooked|scrubbed|deveined|'
+               r'stripped|separated|julienned|smashed|patted|thawed|warmed|chilled|cold|hot|about|'
+               r'crumbled|sifted|squeezed|whisked|warm|dried|reserved|'
+               r'such as|if |and leaves)')
+
+def _normalize_qty_text(text):
+    for ch, frac in _FRACS.items():
+        text = re.sub(r'(\d)\s*' + ch, r'\1 ' + frac, text)
+        text = text.replace(ch, frac)
+    return text.replace('–', '-').replace('—', '-').replace('\u00a0', ' ')
+
+def _qty_value(q):
+    q = q.strip().replace(',', '.')
+    m = re.match(r'^(\d+)\s+(?:and\s+)?(\d+)/(\d+)$', q)
+    if m:
+        return int(m.group(1)) + int(m.group(2)) / int(m.group(3))
+    m = re.match(r'^(\d+)/(\d+)$', q)
+    if m:
+        return int(m.group(1)) / int(m.group(2)) if int(m.group(2)) else None
+    try:
+        return float(q)
+    except ValueError:
+        return None
 
 def parse_ingredient(text: str) -> dict:
     text = text.strip()
@@ -486,7 +538,9 @@ def parse_ingredient(text: str) -> dict:
         name = m.group(2).strip().rstrip('.,;')
         return {'quantity': 1, 'unit': m.group(1).lower(), 'name': name, 'notes': ''}
 
-    m = re.match(r'^([^:]+):\s*(\d[\d.,/\s]*)\s*(.*)', text)
+    t = _normalize_qty_text(text)
+
+    m = re.match(r'^([^:]+):\s*(\d[\d.,/\s]*)\s*(.*)', t)
     if m and len(m.group(1)) > 3:
         name_part = m.group(1).strip()
         qty, _ = _parse_qty(m.group(2).strip() + ' x')
@@ -495,46 +549,68 @@ def parse_ingredient(text: str) -> dict:
             unit, extra = _parse_unit(unit_rest)
             return {'quantity': qty, 'unit': unit, 'name': (name_part + ' ' + extra).strip().rstrip('.,;'), 'notes': ''}
 
-    quantity, rest = _parse_qty(text)
-    unit, rest = _parse_unit(rest)
+    notes = []
+    # "15-ounce can chickpeas" (no count) -> 1 can
+    m = re.match(r'^(\d+(?:\.\d+)?)\s*-\s*(ounce|oz|gram|g|ml)\s+' + _CONTAINERS + r'\s+(?:of\s+)?(.*)', t, re.I)
+    if m:
+        quantity, unit, rest = 1.0, _parse_unit(m.group(3) + ' x')[0], m.group(4)
+        notes.append(f"{m.group(1)}-{m.group(2)}")
+    else:
+        quantity, rest = _parse_qty(t)
+        # "4 15-ounce cans chickpeas" / "1 (20 ounce) can pineapple" / "2 (4-ounce) tins sardines"
+        m = re.match(r'^(?:\(([^)]+)\)|(\d+(?:\.\d+)?\s*-?\s*(?:ounce|oz|gram|g|ml|lb|pound)s?))\s*'
+                     + _CONTAINERS + r'\b[\s,]*(?:of\s+)?(.*)', rest, re.I)
+        if quantity is not None and m:
+            notes.append((m.group(1) or m.group(2)).strip())
+            unit, rest = _parse_unit(m.group(3) + ' x')[0], m.group(4)
+        else:
+            unit, rest = _parse_unit(rest)
 
-    notes = ''
-    paren = re.search(r'\(([^)]+)\)', rest)
-    if paren:
-        notes = paren.group(1)
-        rest = rest[:paren.start()].strip() + ' ' + rest[paren.end():].strip()
+    if rest.lower().startswith('of '):
+        rest = rest[3:]
 
-    m2 = re.search(r',?\s*(al? (?:su )?gusto)\.?$', rest, re.IGNORECASE)
+    # Parenthesised asides -> notes (all of them, not just the first)
+    for p in re.findall(r'\(([^)]*)\)', rest):
+        if p.strip():
+            notes.append(p.strip())
+    rest = re.sub(r'\s*\([^)]*\)', '', rest)
+
+    m2 = re.search(r',?\s*(al? (?:su )?gusto|to taste)\.?$', rest, re.IGNORECASE)
     if m2:
-        notes = (notes + ', ' + m2.group(1)).strip(', ')
+        notes.append(m2.group(1))
         rest = rest[:m2.start()].strip()
 
-    name = rest.strip().rstrip('.,;:')
-    return {'quantity': quantity, 'unit': unit, 'name': name, 'notes': notes}
+    # "onion - diced" -> notes
+    m3 = re.search(r'\s+-\s+(.*)$', rest)
+    if m3:
+        notes.insert(0, m3.group(1).strip())
+        rest = rest[:m3.start()]
+    # "broccoli, finely chopped" -> notes (only when the tail is preparation text)
+    m4 = re.search(r'\s*,\s*(' + _PREP_WORDS + r'.*)$', rest, re.IGNORECASE)
+    if m4:
+        notes.insert(0, m4.group(1).strip())
+        rest = rest[:m4.start()]
+
+    name = re.sub(r'\s+', ' ', rest).strip().strip('.,;:- ')
+    note = ', '.join(n.strip(' ,;') for n in notes if n.strip(' ,;'))
+    return {'quantity': quantity, 'unit': unit, 'name': name, 'notes': note}
 
 def _parse_qty(text):
-    unicode_fracs = {'½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 0.333, '⅔': 0.667}
-    for char, val in unicode_fracs.items():
-        if text.startswith(char):
-            return val, text[1:].strip()
-
-    m = re.match(r'^(\d+)\s+(\d+)/(\d+)\s+(.*)', text)
+    text = _normalize_qty_text(text)
+    # Ranges ("3-4", "1 1/2 to 2") -> the upper bound, so shopping lists buy enough
+    m = re.match(r'^(' + _QTY + r')(?:\s*(?:-|to)\s*(' + _QTY + r'))?(?=[\s(a-zA-Z]|$)\s*(.*)', text, re.S)
     if m:
-        return int(m.group(1)) + int(m.group(2)) / int(m.group(3)), m.group(4).strip()
-
-    m = re.match(r'^(\d+)/(\d+)\s+(.*)', text)
-    if m:
-        return int(m.group(1)) / int(m.group(2)), m.group(3).strip()
-
-    m = re.match(r'^(\d+[.,]?\d*)\s+(.*)', text)
-    if m:
-        return float(m.group(1).replace(',', '.')), m.group(2).strip()
-
+        lo = _qty_value(m.group(1))
+        hi = _qty_value(m.group(2)) if m.group(2) else None
+        val = max(v for v in (lo, hi) if v is not None) if (lo is not None or hi is not None) else None
+        if val is not None:
+            return val, m.group(3).strip()
     return None, text
 
 def _parse_unit(text):
-    for pattern, normalized in UNIT_MAP.items():
-        m = re.match(r'^(' + pattern + r')\.?\s+(?:de\s+)?(.*)', text, re.IGNORECASE)
+    for pattern, normalized in UNIT_LIST:
+        # optional "/200 grams"-style alternate measure right after the unit is dropped
+        m = re.match(r'^(' + pattern + r')\.?(?:/\s*[\d.]+\s*[a-zA-Z]+\.?)?(?:[\s,]+|$)(?:de\s+)?(.*)', text, re.IGNORECASE)
         if m:
             return normalized, (m.group(2) or '').strip()
     if text.startswith('de '):

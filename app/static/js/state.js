@@ -43,8 +43,17 @@ export function setWtcPortions(p) { wtcPortions = p; }
 export function setWtcResultsCache(cache) { wtcResultsCache = cache; }
 
 // --- Shopping List ---
-export let shoppingList = [];
-export function setShoppingList(list) { shoppingList = list; }
+// [volk] Persisted in localStorage so the list survives reloads (upstream kept it in memory only).
+const SHOP_KEY = 'zest_shopping_list';
+function _loadShoppingList() {
+    try { const v = JSON.parse(localStorage.getItem(SHOP_KEY) || '[]'); return Array.isArray(v) ? v : []; }
+    catch { return []; }
+}
+export let shoppingList = _loadShoppingList();
+export function setShoppingList(list) {
+    shoppingList = list;
+    try { localStorage.setItem(SHOP_KEY, JSON.stringify(list)); } catch { /* storage full or disabled */ }
+}
 
 // --- Cookbooks ---
 export let allCookbooks = [];

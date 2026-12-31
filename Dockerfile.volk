@@ -1,0 +1,8 @@
+# [volk] Fork image: the published upstream image already has every Python
+# dependency, so only the app code is replaced. This also avoids pip, which
+# can't reach PyPI from containers on kissing-pc (SSL EOF via the VPN).
+# Bump the base tag when merging a new upstream release (check requirements.txt
+# for dependency changes first; if they changed, use the upstream Dockerfile).
+FROM mast1974/zest:2.2.2
+COPY app/ /app/app/
+COPY scripts/ /app/scripts/
