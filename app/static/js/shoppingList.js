@@ -4,7 +4,9 @@
 // [volk] Adds a "Combined" view that merges the same ingredient across recipes
 // (with unit conversion inside volume / weight families), per-item checkboxes,
 // and export (copy, share, download .txt, print). The original per-recipe view
-// is kept as "By recipe"; the chosen view is remembered.
+// is kept as "By recipe"; the chosen view is remembered. The combined view can be
+// grouped by store aisle or sorted A-Z. Adding a recipe shows a toast instead of
+// a blocking alert(), and recipes can be added straight from the detail page.
 
 import * as state from './state.js';
 import { formatQuantity } from './calculator.js';
@@ -12,6 +14,7 @@ import { T } from './i18n.js';
 
 const VIEW_KEY = 'zest_shopping_view';        // 'combined' | 'recipe'
 const CHECKED_KEY = 'zest_shopping_checked';  // array of combined-item keys
+const GROUP_KEY = 'zest_shopping_group';      // 'aisle' | 'az'
 
 // ---------- add / remove (upstream behaviour) ----------
 
@@ -38,7 +41,7 @@ export function addWtcToShoppingList(recipeId) {
     state.setShoppingList(list);
 
     updateShoppingBadge();
-    alert(`✅ ${items.length} ingredient${items.length !== 1 ? 's' : ''} from "${result.recipe.title}" added to shopping list`);
+    showShopToast(T('shop.addedToast').replace('{n}', items.length).replace('{recipe}', result.recipe.title));
 }
 
 export function addCalcToShoppingList() {
@@ -62,7 +65,55 @@ export function addCalcToShoppingList() {
     state.setShoppingList(list);
 
     updateShoppingBadge();
-    alert(`✅ ${items.length} ingredient${items.length !== 1 ? 's' : ''} from "${recipeName}" added to shopping list`);
+    showShopToast(T('shop.addedToast').replace('{n}', items.length).replace('{recipe}', recipeName));
+}
+
+// From the recipe detail page. Re-adding the same recipe replaces its entry
+// (new servings) instead of duplicating it.
+export function addRecipeToShoppingList(recipeId, servings) {
+    const r = state.currentRecipe && state.currentRecipe.id === recipeId
+        ? state.currentRecipe
+        : state.allRecipes.find(x => x.id === recipeId);
+    if (!r || !(r.ingredients || []).length) return;
+    const base = r.servings || 4;
+    const portions = servings > 0 ? servings : base;
+    const multiplier = portions / base;
+    const items = [...r.ingredients].sort((a, b) => a.order_index - b.order_index).map(ing => ({
+        name: ing.name || ing.text || '',
+        quantity: ing.quantity ? ing.quantity * multiplier : null,
+        unit: ing.unit || '',
+    }));
+    const group = { recipeName: r.title, recipeId: r.id, servings: portions, items };
+    const list = [...state.shoppingList];
+    const existing = list.findIndex(g => g.recipeId === r.id);
+    if (existing >= 0) list[existing] = group; else list.push(group);
+    state.setShoppingList(list);
+    updateShoppingBadge();
+    showShopToast((existing >= 0 ? T('shop.updatedToast') : T('shop.addedToast'))
+        .replace('{n}', items.length).replace('{recipe}', r.title));
+}
+
+// Servings stepper next to the detail-page button.
+export function stepDetailShopServings(delta) {
+    const el = document.getElementById('detailShopServings');
+    if (!el) return;
+    const v = Math.min(100, Math.max(1, (parseInt(el.dataset.value, 10) || 1) + delta));
+    el.dataset.value = v;
+    el.textContent = v;
+}
+
+// Non-blocking confirmation (replaces upstream's alert()).
+export function showShopToast(msg) {
+    document.getElementById('shopToast')?.remove();
+    const t = document.createElement('div');
+    t.id = 'shopToast';
+    t.className = 'fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] bg-gray-900 text-white dark:bg-white dark:text-gray-900 '
+        + 'pl-4 pr-2 py-2 rounded-xl shadow-lg text-sm flex items-center gap-3 transition-opacity duration-300';
+    t.innerHTML = `<i class="ph-bold ph-shopping-cart text-orange-400"></i><span>${_esc(msg)}</span>
+        <button class="font-bold text-orange-400 hover:text-orange-300 px-2 py-1 rounded-lg">${_esc(T('shop.viewList'))}</button>`;
+    t.querySelector('button').onclick = () => { t.remove(); window.showView && window.showView('shoppingList'); };
+    document.body.appendChild(t);
+    setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, 3500);
 }
 
 export function removeShoppingGroup(index) {
@@ -178,7 +229,7 @@ const NICE = [0, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4];
 function _niceCups(baseTsp) {
     const cups = baseTsp / 48;
     const whole = Math.floor(cups), frac = cups - whole;
-    if (NICE.some(f => Math.abs(frac - f) < 0.03) || Math.abs(frac - 1) < 0.03) return { qty: cups, unit: 'cup' };
+    if (NICE.some(f => Math.abs(frac - f) < 0.012) || Math.abs(frac - 1) < 0.012) return { qty: cups, unit: 'cup' };
     // Pick the fraction whose leftover is closest to whole tablespoons (ties: fewer tbsp).
     let best = null;
     for (const f of NICE.filter(f => f <= frac)) {
@@ -196,6 +247,46 @@ function _fmtAmount(qty, unit, extra) {
     const plurals = { ...COUNT_PLURALS, cup: 'cups' };
     const plural = qty != null && qty > 1 && plurals[unit] ? plurals[unit] : unit;
     return `${q} ${plural}`.trim() + (extra ? ` + ${extra}` : '');
+}
+
+// ---------- store aisles ----------
+// Order = the order aisles are shown (a typical walk through a US grocery store).
+export const AISLES = ['produce', 'bakery', 'meat', 'dairy', 'frozen', 'pantry', 'baking', 'spices', 'drinks', 'other'];
+const HERBS = 'basil|parsley|cilantro|dill|mint|thyme|rosemary|sage|chives|tarragon|oregano|bay lea(?:f|ves)';
+// First match wins, so specific rules come before broad ones.
+const AISLE_RULES = [
+    ['frozen',  /\bfrozen\b|ice cream/],
+    ['pantry',  /vinegar|\b(broth|stock|bouillon|consomm)|better than bouillon/],
+    ['drinks',  /\b(wine|rum|vodka|whiske?y|bourbon|cognac|brandy|vermouth|beer|sherry|tequila|liqueur|sake|coffee|espresso|tea)\b/],
+    ['pantry',  /coconut (milk|cream)|tomato (paste|sauce|puree)|(crushed|canned|diced|whole peeled|san marzano) tomato|sun-dried tomato/],
+    ['pantry',  /\b(chickpeas?|garbanzo|lentils?|(black|kidney|pinto|cannellini|white|navy|refried) beans?)\b/],
+    ['pantry',  /\b(tahini|peanut butter|almond butter|jam|jelly|honey|maple syrup|molasses|mayonnaise|mayo|miracle whip|mustard|ketchup|relish|hot sauce|tabasco|soy sauce|tamari|fish sauce|worcestershire|salsa|dressing|bbq sauce|barbecue sauce|adobo|sriracha|pesto|marinara|capers|olives|pickles?|pomegranate molasses|marmite|vegemite|applesauce|nutella)\b/],
+    ['pantry',  /\boils?\b|cooking spray/],
+    ['pantry',  /\b(rice|pasta|spaghetti|penne|pappardelle|linguine|fettuccine|macaroni|noodles|quinoa|oats|couscous|bulgur|farro|barley|breadcrumbs|bread crumbs|panko|tortilla chips|crackers|cereal)\b/],
+    ['meat',    /\b(chicken|beef|pork|turkey|sausages?|bacon|ham|lamb|veal|chuck|brisket|short ribs|ribs|steaks?|meatballs?|prosciutto|pancetta|chorizo|hamburger|patties|salami|pepperoni|duck)\b/],
+    ['meat',    /\b(shrimp|prawns?|salmon|tuna|cod|halibut|tilapia|fish|sardines?|anchov\w*|scallops?|crab|lobster|clams?|mussels|oysters?)\b/],
+    ['dairy',   /\b(milk|buttermilk|half-and-half|cream|butter|ghee|cheese|cheddar|mozzarella|parmesan|parmigiano|pecorino|romano|locatelli|feta|ricotta|mascarpone|swiss|gruyere|provolone|yogh?urt|eggs?|egg (yolks?|whites?))\b/],
+    ['spices',  /\bseasoning\b|\b(aleppo|mexican oregano|bay lea(f|ves)|maldon)\b/],
+    ['baking',  /\bflour\b/],
+    ['bakery',  /\b(bread|buns?|rolls?|tortillas?|pita|naan|bagels?|baguette|croissants?|english muffins?)\b/],
+    ['spices',  /\b(salt|peppercorns?|(black|white|ground|cracked|cayenne) pepper|red pepper flakes|crushed red pepper|chili flakes)\b|^pepper$|salt and pepper/],
+    ['baking',  /\b(flour|sugar|baking (soda|powder)|yeast|vanilla|extract|cocoa|chocolate|chips|cornstarch|corn starch|gelatin|sweetener|swerve|allulose|erythritol|marshmallows?|sprinkles|confectioners|protein powder|walnuts|pecans|almonds|pistachios|hazelnuts|cashews|peanuts|pine nuts|coconut|raisins|dates|nuts?|sesame seeds|chia|flax|pepitas|pumpkin seeds|sunflower seeds)\b/],
+    ['spices',  new RegExp(`\\b(dried|ground|powder(ed)?|flakes|seasoning|rub)\\b.*|\\b(${HERBS})\\b.*\\b(dried|ground)\\b`)],
+    ['produce', new RegExp(`\\b(onions?|garlic|shallots?|scallions?|green onions?|leeks?|carrots?|celery|potato(es)?|yams?|squash|zucchini|pumpkin|tomato(es)?|lettuce|romaine|greens|spinach|kale|arugula|escarole|chicory|watercress|cabbage|broccoli|cauliflower|brussels|bell peppers?|peppers?|jalape[nñ]os?|chil(e|i)s?|chilies|poblanos?|avocados?|lemons?|limes?|oranges?|apples?|bananas?|pears?|peaches?|berries|blueberries|strawberries|raspberries|cherries|grapes|pineapple|mango(es)?|mushrooms?|cucumbers?|ginger|herbs?|${HERBS}|corn|peas|green beans|eggplants?|beets?|radish(es)?|fennel|pomegranate|lemon juice|lime juice|zest|sprouts?|asparagus|okra|turnips?|parsnips?|bok choy)\\b`)],
+    ['spices',  /\b(paprika|cumin|cinnamon|nutmeg|cloves|allspice|cardamom|turmeric|garam masala|curry|cayenne|fenugreek|saffron|msg|accent|za'?atar|sumac|aleppo|star anise|coriander|fennel seeds?|mustard seeds?)\b/],
+];
+const UNIT_AISLE = { can: 'pantry', jar: 'pantry', bottle: 'pantry' };
+
+export function aisleFor(name, unit) {
+    const n = String(name || '').toLowerCase();
+    // Proteins and dairy stay put even in cans/jars (e.g. tinned sardines); other canned goods are pantry.
+    for (const [aisle, re] of AISLE_RULES) {
+        if (re.test(n)) {
+            if (UNIT_AISLE[unit] && aisle === 'produce') return UNIT_AISLE[unit];
+            return aisle;
+        }
+    }
+    return UNIT_AISLE[unit] || 'other';
 }
 
 // "4 garlic cloves" / "1 head broccoli"-style names carry the unit inside the name.
@@ -220,7 +311,8 @@ export function combineShoppingList(groups) {
             if (!key) return;
             let row = byKey.get(key);
             if (!row) {
-                row = { key, name: _displayName(item.name), recipes: new Set(), parts: new Map() };
+                row = { key, name: _displayName(item.name), recipes: new Set(), parts: new Map(),
+                        aisle: aisleFor(item.name, _canonUnit(item.unit)) };
                 byKey.set(key, row);
             }
             row.recipes.add(group.recipeName);
@@ -239,17 +331,21 @@ export function combineShoppingList(groups) {
     });
 
     return [...byKey.values()].map(row => {
-        const amounts = [];
+        const amounts = [], exact = [];
         for (const part of row.parts.values()) {
             if (!part.any) continue;
             if (part.family) {
                 const { qty, unit, extra } = _presentAmount(part.family, part.base, part.units);
                 amounts.push(_fmtAmount(qty, unit, extra));
             } else {
-                amounts.push(_fmtAmount(part.base, part.unit));
+                // Whole-unit items (cans, cloves, lemons...) round up to what you can buy.
+                const buy = Math.ceil(part.base - 1e-6);
+                amounts.push(_fmtAmount(buy, part.unit));
+                if (Math.abs(buy - part.base) > 1e-6) exact.push(formatQuantity(part.base));
             }
         }
-        return { key: row.key, name: row.name, amount: amounts.join(' + '), recipes: [...row.recipes] };
+        return { key: row.key, name: row.name, amount: amounts.join(' + '), recipes: [...row.recipes], aisle: row.aisle,
+                 needed: exact.length ? exact.join(' + ') : '' };
     }).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
@@ -282,6 +378,19 @@ export function setShoppingView(view) {
     renderShoppingList();
 }
 
+function _grouping() {
+    return localStorage.getItem(GROUP_KEY) === 'az' ? 'az' : 'aisle';
+}
+export function setShoppingGrouping(g) {
+    try { localStorage.setItem(GROUP_KEY, g === 'az' ? 'az' : 'aisle'); } catch { /* ignore */ }
+    renderShoppingList();
+}
+// [[aisleId|null, rows]] in display order.
+function _sections(rows) {
+    if (_grouping() === 'az') return [[null, rows]];
+    return AISLES.map(a => [a, rows.filter(r => r.aisle === a)]).filter(([, rs]) => rs.length);
+}
+
 // ---------- export ----------
 
 function _exportText() {
@@ -291,7 +400,10 @@ function _exportText() {
     const date = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
     const recipes = state.shoppingList.map(g => `${g.recipeName} (${g.servings} ${T('shop.servings')})`).join(', ');
     const lines = [`${T('shop.title')} — ${date}`, `${T('shop.forRecipes')}: ${recipes}`, ''];
-    todo.forEach(r => lines.push(`[ ] ${r.amount ? r.amount + ' ' : ''}${r.name}`));
+    _sections(todo).forEach(([aisle, rs], i) => {
+        if (aisle) { if (i) lines.push(''); lines.push(T('shop.aisle.' + aisle).toUpperCase()); }
+        rs.forEach(r => lines.push(`[ ] ${r.amount ? r.amount + ' ' : ''}${r.name}`));
+    });
     if (todo.length < rows.length) lines.push('', `(${rows.length - todo.length} ${T('shop.alreadyChecked')})`);
     return lines.join('\n');
 }
@@ -336,12 +448,14 @@ export function printShoppingList() {
     const recipes = state.shoppingList.map(g => _esc(g.recipeName)).join(' · ');
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${_esc(T('shop.title'))}</title>
         <style>body{font:14px/1.5 system-ui,sans-serif;margin:2rem;color:#111}h1{font-size:20px;margin:0 0 .25rem}
-        p{color:#666;margin:0 0 1rem}ul{list-style:none;padding:0;columns:2;column-gap:2rem}
-        li{break-inside:avoid;padding:.2rem 0}li:before{content:"☐ ";}b{font-weight:600}
-        small{color:#888}</style></head><body>
-        <h1>${_esc(T('shop.title'))}</h1><p>${recipes}</p><ul>
-        ${rows.map(r => `<li>${r.amount ? `<b>${_esc(r.amount)}</b> ` : ''}${_esc(r.name)}</li>`).join('')}
-        </ul><script>window.onload=()=>{window.print();}<\/script></body></html>`);
+        p{color:#666;margin:0 0 1rem}.cols{columns:2;column-gap:2rem}section{break-inside:avoid;margin-bottom:.75rem}
+        h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#c2410c;margin:0 0 .2rem}
+        ul{list-style:none;padding:0;margin:0}li{padding:.15rem 0}li:before{content:"☐ ";}b{font-weight:600}
+        </style></head><body>
+        <h1>${_esc(T('shop.title'))}</h1><p>${recipes}</p><div class="cols">
+        ${_sections(rows).map(([aisle, rs]) => `<section>${aisle ? `<h2>${_esc(T('shop.aisle.' + aisle))}</h2>` : ''}<ul>
+            ${rs.map(r => `<li>${r.amount ? `<b>${_esc(r.amount)}</b> ` : ''}${_esc(r.name)}</li>`).join('')}</ul></section>`).join('')}
+        </div><script>window.onload=()=>{window.print();}<\/script></body></html>`);
     w.document.close();
 }
 
@@ -434,7 +548,9 @@ function _renderCombined(rows, checked) {
                     ${r.amount ? `<span class="font-bold ${isDone ? '' : 'text-orange-500'}">${_esc(r.amount)}</span> ` : ''}
                     <span class="${isDone ? '' : 'text-gray-800 dark:text-gray-200'}">${_esc(r.name)}</span>
                 </div>
-                ${multi ? `<div class="text-xs text-gray-400 truncate">${r.recipes.map(_esc).join(' · ')}</div>` : ''}
+                ${multi || r.needed ? `<div class="text-xs text-gray-400 truncate">${[
+                    r.needed ? _esc(T('shop.needed').replace('{n}', r.needed)) : '',
+                    multi ? r.recipes.map(_esc).join(' · ') : ''].filter(Boolean).join(' · ')}</div>` : ''}
             </div>
         </label>`;
     const recipes = state.shoppingList.map((g, gi) => `
@@ -442,16 +558,21 @@ function _renderCombined(rows, checked) {
             ${_esc(g.recipeName)} <span class="text-gray-400">· ${g.servings}</span>
             <button onclick="removeShoppingGroup(${gi})" class="p-0.5 hover:text-red-500" title="${_esc(T('shop.removeRecipe'))}"><i class="ph-bold ph-x text-[10px]"></i></button>
         </span>`).join('');
+    const grouping = _grouping();
+    const gbtn = (id, label) => `<button onclick="setShoppingGrouping('${id}')" class="px-2 py-0.5 rounded-md ${grouping === id
+        ? 'bg-white dark:bg-gray-700 text-orange-600 shadow-sm' : 'hover:text-gray-800 dark:hover:text-white'}">${label}</button>`;
+    const heading = text => `<div class="px-5 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-orange-600/80 bg-gray-50/60 dark:bg-gray-900/30">${text}</div>`;
+    const body = _sections(todo).map(([aisle, rs]) =>
+        (aisle ? heading(_esc(T('shop.aisle.' + aisle))) : '') + rs.map(r => row(r, false)).join('')).join('')
+        + (done.length ? heading(_esc(T('shop.checkedSection'))) + done.map(r => row(r, true)).join('') : '');
     return `
         <div class="flex flex-wrap gap-1.5">${recipes}</div>
         <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-            <div class="px-5 py-3 bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700 text-xs text-gray-500">
-                ${todo.length} ${T('shop.itemsToBuy')}${done.length ? ` · ${done.length} ${T('shop.inCart')}` : ''}
+            <div class="px-5 py-2 bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700 text-xs text-gray-500 flex items-center justify-between gap-2">
+                <span>${todo.length} ${T('shop.itemsToBuy')}${done.length ? ` · ${done.length} ${T('shop.inCart')}` : ''}</span>
+                <span class="inline-flex bg-gray-100 dark:bg-gray-900/60 rounded-lg p-0.5 gap-0.5">${gbtn('aisle', T('shop.groupAisle'))}${gbtn('az', T('shop.groupAZ'))}</span>
             </div>
-            <div class="divide-y divide-gray-100 dark:divide-gray-700">
-                ${todo.map(r => row(r, false)).join('')}
-                ${done.map(r => row(r, true)).join('')}
-            </div>
+            <div class="divide-y divide-gray-100 dark:divide-gray-700">${body}</div>
         </div>`;
 }
 
@@ -498,3 +619,6 @@ window.copyShoppingList = copyShoppingList;
 window.shareShoppingList = shareShoppingList;
 window.downloadShoppingList = downloadShoppingList;
 window.printShoppingList = printShoppingList;
+window.setShoppingGrouping = setShoppingGrouping;
+window.addRecipeToShoppingList = addRecipeToShoppingList;
+window.stepDetailShopServings = stepDetailShopServings;

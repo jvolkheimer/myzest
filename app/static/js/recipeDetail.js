@@ -193,6 +193,21 @@ function renderRecipeDetail(r) {
                     <div class="divide-y divide-orange-200/50 dark:divide-orange-800/20">
                         ${ingredientsHtml || `<p class="text-sm text-gray-400 py-2">${T('detail.noIngredients')}</p>`}
                     </div>
+                    ${ingredients.length > 0 ? `
+                    <!-- [volk] Add this recipe to the shopping list, at a chosen number of servings -->
+                    <div class="mt-4 pt-4 border-t border-orange-200/60 dark:border-orange-800/30 flex items-center gap-2">
+                        <div class="flex items-center bg-white dark:bg-gray-800 rounded-xl border border-orange-200 dark:border-orange-800/40 shrink-0" title="${T('detail.servings')}">
+                            <button onclick="stepDetailShopServings(-1)" class="px-2.5 py-2 text-orange-500 hover:text-orange-700"><i class="ph-bold ph-minus text-xs"></i></button>
+                            <span class="text-sm font-bold text-gray-700 dark:text-gray-200 min-w-[1.5rem] text-center flex items-center gap-1">
+                                <i class="ph-bold ph-users text-orange-400 text-xs"></i><span id="detailShopServings" data-value="${r.servings || 4}">${r.servings || 4}</span>
+                            </span>
+                            <button onclick="stepDetailShopServings(1)" class="px-2.5 py-2 text-orange-500 hover:text-orange-700"><i class="ph-bold ph-plus text-xs"></i></button>
+                        </div>
+                        <button onclick="addRecipeToShoppingList(${r.id}, parseInt(document.getElementById('detailShopServings').dataset.value, 10))"
+                            class="flex-1 bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold py-2 px-3 rounded-xl flex items-center justify-center gap-2 transition-colors">
+                            <i class="ph-bold ph-shopping-cart"></i> ${T('shop.addToList')}
+                        </button>
+                    </div>` : ''}
                 </div>
             </div>
 
